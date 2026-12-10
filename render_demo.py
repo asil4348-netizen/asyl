@@ -2,13 +2,13 @@
 
 import argparse
 import os
+import secrets
 import sys
 from pathlib import Path
 from tempfile import gettempdir
 
 from access_control import store_credentials
-from demo_data import DEMO_DATA
-from server import https_origin, initialize_records, valid_state
+from server import https_origin
 
 
 def main():
@@ -21,22 +21,20 @@ def main():
     directory = Path(gettempdir()) / "mektep-render-demo"
     directory.mkdir(mode=0o700, exist_ok=True)
     database = directory / "school.sqlite3"
+    os.environ.pop("SCHOOL_DEMO_VIEWER_PASSWORD", None)
     passwords = {
         "admin": os.environ.pop("SCHOOL_DEMO_ADMIN_PASSWORD", ""),
-        "viewer": os.environ.pop("SCHOOL_DEMO_VIEWER_PASSWORD", ""),
+        "viewer": secrets.token_urlsafe(32),
     }
     try:
         store_credentials(database, passwords)
     except ValueError:
-        raise SystemExit("Set distinct demo passwords of 12–256 characters in the Render environment.") from None
-    if not valid_state(DEMO_DATA):
-        raise SystemExit("The demo data does not match the application schema.")
-    initialize_records(database, DEMO_DATA)
+        raise SystemExit("Set SCHOOL_DEMO_ADMIN_PASSWORD to a password of 12–256 characters in Render.") from None
 
     server = Path(__file__).with_name("server.py")
     os.execv(sys.executable, [
         sys.executable, str(server), "--host", "0.0.0.0", "--port", os.environ.get("PORT", "10000"),
-        "--database", str(database), "--https-origin", origin,
+        "--database", str(database), "--https-origin", origin, "--public-demo",
     ])
 
 

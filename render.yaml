@@ -10,5 +10,3 @@ services:
     envVars:
       - key: SCHOOL_DEMO_ADMIN_PASSWORD
         generateValue: true
-      - key: SCHOOL_DEMO_VIEWER_PASSWORD
-        generateValue: true

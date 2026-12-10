@@ -47,6 +47,7 @@ const signOut = document.querySelector("#sign-out");
 let state;
 let version;
 let role;
+let publicDemo = false;
 let saving = false;
 let currentPage;
 let recordId;
@@ -741,6 +742,12 @@ function showSignIn(message = "") {
   document.title = "Кіру · Мектеп кабинеті";
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = false;
+  document.querySelector("#access-role-field").hidden = publicDemo;
+  document.querySelector("#return-to-demo").hidden = !publicDemo;
+  document.querySelector("#access-description").textContent = publicDemo
+    ? "Әкімші құпиясөзін енгізіңіз."
+    : "Кіру рөлін таңдап, құпиясөзді енгізіңіз.";
+  if (publicDemo) document.querySelector("#access-role").value = "admin";
   accessError.textContent = message;
   accessError.hidden = !message;
 }
@@ -768,7 +775,9 @@ async function openWorkspace(accessRole) {
     }
   }
   document.querySelector("#storage-status").textContent = "SQLite базасына қосылды";
-  document.querySelector("#session-role").textContent = role === "admin" ? "Әкімші" : "Тек көру";
+  const demoViewer = publicDemo && role === "viewer";
+  document.querySelector("#session-role").textContent = demoViewer ? "Ашық демо" : role === "admin" ? "Әкімші" : "Тек көру";
+  signOut.textContent = demoViewer ? "Әкімші ретінде кіру" : "Шығу";
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = true;
   document.querySelector("#app-shell").hidden = false;
@@ -804,6 +813,11 @@ accessForm.addEventListener("submit", async event => {
 });
 
 signOut.addEventListener("click", async () => {
+  if (publicDemo && role === "viewer") {
+    showSignIn();
+    document.querySelector("#access-password").focus();
+    return;
+  }
   if (saving) {
     announce("Сақтау аяқталған соң қайта басыңыз.");
     return;
@@ -813,19 +827,27 @@ signOut.addEventListener("click", async () => {
     const response = await fetch("/api/session", { method: "DELETE" });
     if (!response.ok && response.status !== 401) throw new Error();
     showSignIn();
-    document.querySelector("#access-password").focus();
+    if (publicDemo) {
+      await openWorkspace("viewer");
+    } else {
+      document.querySelector("#access-password").focus();
+    }
   } catch {
-    announce("Шығу мүмкін болмады. Қосылымды тексеріп, қайта көріңіз.");
+    if (role) announce("Шығу мүмкін болмады. Қосылымды тексеріп, қайта көріңіз.");
+    else showSignIn("Демо ашылмады. Қосылымды тексеріңіз.");
   } finally {
     signOut.disabled = false;
   }
 });
+
+document.querySelector("#return-to-demo").addEventListener("click", () => location.reload());
 
 async function initialize() {
   try {
     const response = await fetch("/api/session");
     if (!response.ok) throw new Error();
     const result = await response.json();
+    publicDemo = result.publicDemo === true;
     if (result.role) await openWorkspace(result.role);
     else showSignIn();
   } catch {

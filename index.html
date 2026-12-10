@@ -13,9 +13,9 @@
   <main id="sign-in" class="access-page" hidden>
     <section class="panel access-panel" aria-labelledby="access-title">
       <h1 id="access-title">Мектеп кабинеті</h1>
-      <p>Кіру рөлін таңдап, құпиясөзді енгізіңіз.</p>
+      <p id="access-description">Кіру рөлін таңдап, құпиясөзді енгізіңіз.</p>
       <form id="access-form" method="post">
-        <label>Кіру рөлі
+        <label id="access-role-field">Кіру рөлі
           <select id="access-role" name="role">
             <option value="admin">Әкімші</option>
             <option value="viewer">Көруші</option>
@@ -26,6 +26,7 @@
         </label>
         <p id="access-error" class="error" role="alert" hidden></p>
         <button id="access-submit" class="primary" type="submit">Кіру</button>
+        <button id="return-to-demo" class="secondary" type="button" hidden>Демоға оралу</button>
       </form>
     </section>
   </main>

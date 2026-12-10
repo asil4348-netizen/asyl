@@ -110,17 +110,23 @@ class Handler(BaseHTTPRequestHandler):
             return True
         return False
 
+    def session_role(self, allow_demo_viewer=True):
+        role = self.server.access.role(self.headers.get("Cookie"))
+        if role is None and allow_demo_viewer and self.server.public_demo_data is not None:
+            return "viewer"
+        return role
+
     def require_role(self, admin=False):
         if self.reject_cross_site():
-            return False
-        role = self.server.access.role(self.headers.get("Cookie"))
+            return None
+        role = self.session_role(allow_demo_viewer=not admin)
         if not role:
             self.send_json(401, {"error": "Жалғастыру үшін жүйеге кіріңіз."})
-            return False
+            return None
         if admin and role != "admin":
             self.send_json(403, {"error": "Бұл әрекетті тек әкімші орындай алады."})
-            return False
-        return True
+            return None
+        return role
 
     def login(self):
         if self.reject_cross_site():
@@ -134,6 +140,9 @@ class Handler(BaseHTTPRequestHandler):
             password = credentials["password"]
         except (ValueError, KeyError, TypeError):
             self.send_json(400, {"error": "Рөл мен құпиясөзді енгізіңіз."})
+            return
+        if self.server.public_demo_data is not None and role != "admin":
+            self.send_json(401, {"error": "Рөл немесе құпиясөз қате."})
             return
         allowed = self.server.access.authenticate(role, password, self.client_address[0])
         if allowed is None:
@@ -153,7 +162,10 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/session":
             if not self.reject_cross_site():
-                self.send_json(200, {"role": self.server.access.role(self.headers.get("Cookie"))})
+                session = {"role": self.session_role()}
+                if self.server.public_demo_data is not None:
+                    session["publicDemo"] = True
+                self.send_json(200, session)
             return
         route = path.split("/")
         if len(route) == 5 and route[1:3] == ["api", "excel"] and route[3] in COLUMNS and route[4] in ("export", "template"):
@@ -171,9 +183,13 @@ class Handler(BaseHTTPRequestHandler):
         if path != "/api/records":
             self.send_error(404)
             return
-        if not self.require_role():
+        role = self.require_role()
+        if not role:
             return
-        version, data = self.read_state()
+        if self.server.public_demo_data is not None and role != "admin":
+            version, data = 0, self.server.public_demo_data
+        else:
+            version, data = self.read_state()
         self.send_json(200, {"version": version, "data": data})
 
     def do_POST(self):
@@ -278,6 +294,7 @@ def main():
     parser.add_argument("--database", type=Path, default=ROOT / "school.sqlite3")
     parser.add_argument("--setup-access", action="store_true", help="Әкімші мен көрушінің құпиясөздерін орнату")
     parser.add_argument("--https-origin", type=https_origin, help="HTTPS проксиінің сыртқы мекенжайы")
+    parser.add_argument("--public-demo", action="store_true", help="Көрушілерге тек үлгі деректерді көрсету")
     args = parser.parse_args()
     if args.setup_access:
         try:
@@ -297,12 +314,21 @@ def main():
     if credentials is None:
         parser.exit(1, "Алдымен құпиясөз орнатыңыз. python server.py --setup-access\n")
 
-    initialize_records(args.database)
+    public_demo_data = None
+    if args.public_demo:
+        from demo_data import DEMO_DATA
+
+        if not valid_state(DEMO_DATA):
+            parser.error("Үлгі деректер қолданба пішіміне сәйкес келмейді.")
+        public_demo_data = DEMO_DATA
+
+    initialize_records(args.database, EMPTY if public_demo_data is None else public_demo_data)
 
     with ThreadingHTTPServer((args.host, args.port), Handler) as server:
         server.database = args.database
         server.https_origin = args.https_origin
         server.access = AccessControl(credentials, secure_cookie=bool(args.https_origin))
+        server.public_demo_data = public_demo_data
         print(f"Мектеп кабинеті: http://{args.host}:{server.server_port}", flush=True)
         server.serve_forever()
 
