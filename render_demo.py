@@ -6,7 +6,7 @@ import sys
 from pathlib import Path
 from tempfile import gettempdir
 
-from access_control import read_credentials, store_credentials
+from access_control import store_credentials
 from demo_data import DEMO_DATA
 from server import https_origin, initialize_records, valid_state
 
@@ -25,11 +25,10 @@ def main():
         "admin": os.environ.pop("SCHOOL_DEMO_ADMIN_PASSWORD", ""),
         "viewer": os.environ.pop("SCHOOL_DEMO_VIEWER_PASSWORD", ""),
     }
-    if read_credentials(database) is None:
-        try:
-            store_credentials(database, passwords)
-        except ValueError:
-            raise SystemExit("Set distinct demo passwords of 12–256 characters in the Render environment.") from None
+    try:
+        store_credentials(database, passwords)
+    except ValueError:
+        raise SystemExit("Set distinct demo passwords of 12–256 characters in the Render environment.") from None
     if not valid_state(DEMO_DATA):
         raise SystemExit("The demo data does not match the application schema.")
     initialize_records(database, DEMO_DATA)
