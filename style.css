@@ -103,6 +103,14 @@ label { display: grid; gap: 7px; font-size: 13px; font-weight: 650; }
 input, select { min-height: 43px; width: 100%; padding: 9px 11px; border: 1px solid #cdd7e6; background: white; color: #172740; border-radius: 8px; }
 .toolbar label:first-child { flex: 1; }
 .toolbar label:last-child { min-width: 150px; }
+.directory-actions, .selection-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.selection-toolbar { margin-top: 14px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: #f5f7fb; }
+.selection-all, .selection-pick { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+.selection-check { width: 18px; height: 18px; min-height: 0; margin: 0; accent-color: var(--blue); cursor: pointer; }
+.selection-controls p { font-size: 13px; }
+.selection-controls .danger { margin-left: auto; }
+.selection-row { display: grid; grid-template-columns: 36px minmax(0, 1fr); align-items: stretch; }
+.selection-pick { justify-content: center; }
 .results { margin: 17px 0 10px; font-size: 13px; }
 .rows { display: grid; gap: 8px; }
 .row { display: flex; align-items: center; gap: 12px; width: 100%; background: #f8faff; border: 1px solid #e6edf7; border-radius: 10px; padding: 12px; color: inherit; text-align: left; }

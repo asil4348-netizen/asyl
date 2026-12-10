@@ -471,6 +471,99 @@ function excelActions(page) {
   return section;
 }
 
+function directorySelection(page, updateRows) {
+  const selected = new Set();
+  const visible = new Map();
+  let active = false;
+  let deleting = false;
+
+  const toolbar = node("div", "selection-toolbar");
+  toolbar.hidden = true;
+  const controls = node("div", "selection-controls");
+  const selectAll = node("input", "selection-check");
+  selectAll.type = "checkbox";
+  const selectAllLabel = node("label", "selection-all");
+  selectAllLabel.append(selectAll, node("span", "", "Көрсетілгендердің бәрін таңдау"));
+  const selectedCount = node("p");
+  selectedCount.setAttribute("aria-live", "polite");
+  const error = node("p", "error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+
+  const toggle = button("Бірнеше жазбаны таңдау", "secondary", () => {
+    active = !active;
+    selected.clear();
+    error.hidden = true;
+    toolbar.hidden = !active;
+    toggle.textContent = active ? "Таңдауды тоқтату" : "Бірнеше жазбаны таңдау";
+    toggle.setAttribute("aria-expanded", String(active));
+    updateRows();
+  });
+  toggle.setAttribute("aria-expanded", "false");
+
+  const remove = button("Таңдалғандарды жою", "danger", async () => {
+    if (saving || deleting || !selected.size) return;
+    const remaining = state[page].filter(record => !selected.has(record.id));
+    const count = state[page].length - remaining.length;
+    if (!count || !window.confirm(count + " таңдалған жазбаны жою керек пе?")) return;
+    deleting = true;
+    refresh();
+    const saved = await save({ ...state, [page]: remaining }, error, remove);
+    deleting = false;
+    if (saved) {
+      render();
+      announce(count + " жазба жойылды.");
+    } else {
+      refresh();
+    }
+  });
+
+  function refresh() {
+    let visibleChecked = 0;
+    for (const [id, checkbox] of visible) {
+      checkbox.checked = selected.has(id);
+      checkbox.disabled = deleting;
+      if (checkbox.checked) visibleChecked++;
+    }
+    selectAll.checked = visible.size > 0 && visibleChecked === visible.size;
+    selectAll.indeterminate = visibleChecked > 0 && visibleChecked < visible.size;
+    selectAll.disabled = deleting || !visible.size;
+    toggle.disabled = deleting;
+    remove.disabled = deleting || !selected.size;
+    selectedCount.textContent = selected.size + " жазба таңдалды";
+  }
+
+  selectAll.addEventListener("change", () => {
+    for (const id of visible.keys()) {
+      if (selectAll.checked) selected.add(id);
+      else selected.delete(id);
+    }
+    refresh();
+  });
+
+  function wrapRow(record, row) {
+    if (!active) return row;
+    const checkbox = node("input", "selection-check");
+    checkbox.type = "checkbox";
+    checkbox.setAttribute("aria-label", "Таңдау: " + record.name);
+    checkbox.addEventListener("change", () => {
+      if (checkbox.checked) selected.add(record.id);
+      else selected.delete(record.id);
+      refresh();
+    });
+    visible.set(record.id, checkbox);
+    const pick = node("label", "selection-pick");
+    pick.append(checkbox);
+    const wrapper = node("div", "selection-row");
+    wrapper.append(pick, row);
+    return wrapper;
+  }
+
+  controls.append(selectAllLabel, selectedCount, remove);
+  toolbar.append(controls, error);
+  return { toolbar, toggle, wrapRow, refresh, clearVisible: () => visible.clear() };
+}
+
 function renderDirectory(page) {
   const config = pages[page];
   const panel = node("section", "panel");
@@ -494,6 +587,7 @@ function renderDirectory(page) {
   const count = node("p", "results");
   count.setAttribute("aria-live", "polite");
   const rows = node("div", "rows");
+  const selection = role === "admin" ? directorySelection(page, updateRows) : null;
   function updateRows() {
     const query = normalize(search.value);
     const records = state[page]
@@ -501,6 +595,7 @@ function renderDirectory(page) {
       .sort((a, b) => a.name.localeCompare(b.name, "kk"));
     count.textContent = records.length + " жазба";
     rows.replaceChildren();
+    selection?.clearVisible();
     for (const record of records) {
       const row = button("", "row", () => openDetails(record));
       const initials = record.name.split(/\s+/).slice(0, 2).map(part => Array.from(part)[0]).join("");
@@ -509,7 +604,7 @@ function renderDirectory(page) {
       const copy = node("span");
       copy.append(node("strong", "", record.name), node("small", "", recordGroup(record)));
       row.append(avatar, copy, arrow());
-      rows.append(row);
+      rows.append(selection ? selection.wrapRow(record, row) : row);
     }
     if (!records.length) {
       const empty = node("div", "empty");
@@ -518,15 +613,22 @@ function renderDirectory(page) {
       else if (role === "admin") empty.append(node("p", "", "Алғашқы жазбаны қосу үшін жоғарыдағы батырманы басыңыз."));
       rows.append(empty);
     }
+    selection?.refresh();
   }
 
   search.addEventListener("input", updateRows);
   filter.addEventListener("change", updateRows);
   updateRows();
   if (role === "admin") panel.append(excelActions(page));
-  panel.append(toolbar, count, rows);
-  const action = role === "admin" ? button("+ " + config.singular + " қосу", "primary", () => openEditor()) : null;
-  content.append(heading(config.title, config.description, action), panel);
+  panel.append(toolbar);
+  let actions;
+  if (selection) {
+    panel.append(selection.toolbar);
+    actions = node("div", "directory-actions");
+    actions.append(selection.toggle, button("+ " + config.singular + " қосу", "primary", () => openEditor()));
+  }
+  panel.append(count, rows);
+  content.append(heading(config.title, config.description, actions), panel);
 }
 
 function render() {
