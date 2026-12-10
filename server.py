@@ -156,9 +156,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if self.server.public_demo_data is not None and path in ("/admin", "/admin/"):
+            path = "/"
         if path in ASSETS:
             name, mime = ASSETS[path]
             self.send_bytes(200, (ROOT / name).read_bytes(), mime + "; charset=utf-8")
+            return
+        if path == "/api/demo" and self.server.public_demo_data is not None:
+            if not self.reject_cross_site():
+                self.send_json(200, {"version": 0, "data": self.server.public_demo_data})
             return
         if path == "/api/session":
             if not self.reject_cross_site():

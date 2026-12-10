@@ -44,6 +44,7 @@ const deleteError = document.querySelector("#delete-error");
 const accessForm = document.querySelector("#access-form");
 const accessError = document.querySelector("#access-error");
 const signOut = document.querySelector("#sign-out");
+const demoAdminPage = ["/admin", "/admin/"].includes(location.pathname);
 let state;
 let version;
 let role;
@@ -753,14 +754,15 @@ function showSignIn(message = "") {
 }
 
 async function openWorkspace(accessRole) {
-  const response = await fetch("/api/records");
+  const publicView = publicDemo && !demoAdminPage;
+  const response = await fetch(publicView ? "/api/demo" : "/api/records");
   if (response.status === 401) {
     showSignIn("Қайта кіру қажет.");
     return;
   }
   if (!response.ok) throw new Error("Деректер ашылмады. Қосылымды тексеріп, қайта кіріңіз.");
   const result = await response.json();
-  role = accessRole;
+  role = publicView ? "viewer" : accessRole;
   version = result.version;
   state = result.data;
 
@@ -775,9 +777,10 @@ async function openWorkspace(accessRole) {
     }
   }
   document.querySelector("#storage-status").textContent = "SQLite базасына қосылды";
-  const demoViewer = publicDemo && role === "viewer";
-  document.querySelector("#session-role").textContent = demoViewer ? "Ашық демо" : role === "admin" ? "Әкімші" : "Тек көру";
-  signOut.textContent = demoViewer ? "Әкімші ретінде кіру" : "Шығу";
+  const sessionRole = document.querySelector("#session-role");
+  sessionRole.textContent = role === "admin" ? "Әкімші" : "Тек көру";
+  sessionRole.hidden = publicView;
+  signOut.hidden = publicView;
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = true;
   document.querySelector("#app-shell").hidden = false;
@@ -813,11 +816,6 @@ accessForm.addEventListener("submit", async event => {
 });
 
 signOut.addEventListener("click", async () => {
-  if (publicDemo && role === "viewer") {
-    showSignIn();
-    document.querySelector("#access-password").focus();
-    return;
-  }
   if (saving) {
     announce("Сақтау аяқталған соң қайта басыңыз.");
     return;
@@ -828,7 +826,7 @@ signOut.addEventListener("click", async () => {
     if (!response.ok && response.status !== 401) throw new Error();
     showSignIn();
     if (publicDemo) {
-      await openWorkspace("viewer");
+      location.assign("/");
     } else {
       document.querySelector("#access-password").focus();
     }
@@ -840,7 +838,7 @@ signOut.addEventListener("click", async () => {
   }
 });
 
-document.querySelector("#return-to-demo").addEventListener("click", () => location.reload());
+document.querySelector("#return-to-demo").addEventListener("click", () => location.assign("/"));
 
 async function initialize() {
   try {
@@ -848,8 +846,8 @@ async function initialize() {
     if (!response.ok) throw new Error();
     const result = await response.json();
     publicDemo = result.publicDemo === true;
-    if (result.role) await openWorkspace(result.role);
-    else showSignIn();
+    if (!result.role || publicDemo && demoAdminPage && result.role !== "admin") showSignIn();
+    else await openWorkspace(result.role);
   } catch {
     showSignIn("Серверге қосылу мүмкін болмады.");
   }
