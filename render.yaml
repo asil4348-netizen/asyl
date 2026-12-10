@@ -1,0 +1,14 @@
+services:
+  - type: web
+    name: mektep-kabineti-demo
+    runtime: python
+    plan: free
+    buildCommand: python -m py_compile server.py render_demo.py
+    startCommand: python render_demo.py
+    healthCheckPath: /api/session
+    autoDeployTrigger: "off"
+    envVars:
+      - key: SCHOOL_DEMO_ADMIN_PASSWORD
+        generateValue: true
+      - key: SCHOOL_DEMO_VIEWER_PASSWORD
+        generateValue: true

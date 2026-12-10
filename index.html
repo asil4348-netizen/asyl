@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="kk">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#152541">
+  <title>Мектеп кабинеті</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <p id="access-loading" class="access-loading" role="status">Қосылым тексерілуде…</p>
+  <main id="sign-in" class="access-page" hidden>
+    <section class="panel access-panel" aria-labelledby="access-title">
+      <h1 id="access-title">Мектеп кабинеті</h1>
+      <p>Кіру рөлін таңдап, құпиясөзді енгізіңіз.</p>
+      <form id="access-form" method="post">
+        <label>Кіру рөлі
+          <select id="access-role" name="role">
+            <option value="admin">Әкімші</option>
+            <option value="viewer">Көруші</option>
+          </select>
+        </label>
+        <label>Құпиясөз
+          <input id="access-password" name="password" type="password" autocomplete="current-password" required maxlength="256">
+        </label>
+        <p id="access-error" class="error" role="alert" hidden></p>
+        <button id="access-submit" class="primary" type="submit">Кіру</button>
+      </form>
+    </section>
+  </main>
+  <div id="app-shell" hidden>
+  <aside class="sidebar">
+    <a class="brand" href="#home"><span class="brand-icon" aria-hidden="true">▤</span><span>Мектеп кабинеті<small>Мектепті басқару</small></span></a>
+    <nav aria-label="Негізгі мәзір">
+      <a href="#home" data-page="home"><span aria-hidden="true">⌂</span>Шолу</a>
+      <a href="#school" data-page="school"><span aria-hidden="true">▦</span>Мектеп</a>
+      <a href="#teachers" data-page="teachers"><span aria-hidden="true">♙</span>Мұғалімдер</a>
+      <a href="#students" data-page="students"><span aria-hidden="true">◇</span>Оқушылар</a>
+    </nav>
+    <div class="storage"><span class="dot" aria-hidden="true"></span><span id="storage-status">Базаға қосылуда…</span></div>
+  </aside>
+  <div class="workspace">
+    <header class="topbar">
+      <span id="breadcrumb"></span>
+      <div class="topbar-actions">
+        <time id="today"></time>
+        <span id="session-role"></span>
+        <button id="sign-out" type="button" class="secondary">Шығу</button>
+      </div>
+    </header>
+    <main id="content"></main>
+  </div>
+  </div>
+  <dialog id="editor" aria-labelledby="dialog-title">
+    <form id="record-form">
+      <div class="dialog-head"><div><h2 id="dialog-title"></h2><p id="dialog-description"></p></div><button class="close" type="button" aria-label="Терезені жабу" data-close>×</button></div>
+      <div id="fields"></div>
+      <p id="form-error" class="error" role="alert" hidden></p>
+      <div class="dialog-actions"><button class="secondary" type="button" data-close>Бас тарту</button><button class="primary" type="submit">Сақтау</button></div>
+    </form>
+  </dialog>
+  <dialog id="details" aria-labelledby="detail-title">
+    <div class="dialog-head"><h2 id="detail-title"></h2><button class="close" type="button" aria-label="Терезені жабу" data-close>×</button></div>
+    <dl id="detail-fields"></dl>
+    <p id="delete-error" class="error" role="alert" hidden></p>
+    <div id="detail-actions" class="dialog-actions" hidden><button id="remove" class="danger" type="button">Жою</button><button id="edit" class="primary" type="button">Өңдеу</button></div>
+  </dialog>
+  <div id="notice" role="status" aria-live="polite"></div>
+</body>
+</html>
