@@ -8,6 +8,7 @@ import sqlite3
 from contextlib import closing
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unicodedata import category as unicode_category
 from urllib.parse import urlsplit
 
 from access_control import AccessControl, read_credentials, setup_access
@@ -24,6 +25,9 @@ FIELDS = {
 }
 ASSIGNMENT = re.compile(r"(?:[0-9]|1[01])[АӘБВГҒДЕЁЖЗИІЙКҚЛМНҢОӨПРСТУҰҮФХҺЦЧШЩЪЫЬЭЮЯ]:[12]")
 EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+# Match browser whitespace in studentClass(), including a possible Excel BOM.
+CLASS_WHITESPACE = re.compile(r"[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
+CLASS_PREFIX = re.compile(r"^(0?[0-9]|1[01])(?![0-9])(.*)$")
 
 
 def valid_record(record, section):
@@ -67,6 +71,48 @@ def valid_state(state):
                 return False
             used.add(key)
     return True
+
+
+def normalized_class_text(value):
+    return CLASS_WHITESPACE.sub(" ", value).strip(" ").lower()
+
+
+def student_class(record):
+    """Return the same grade and class distinction used by the admin overview."""
+    match = CLASS_PREFIX.fullmatch(normalized_class_text(record["group"]))
+    if not match:
+        return None
+    suffix = "".join(character for character in match[2]
+                     if character not in " \"'«»“”‘’" and unicode_category(character) != "Pd")
+    embedded = suffix.removeprefix("сынып") if suffix.startswith("сынып") else suffix.removesuffix("сынып")
+    if embedded and (len(embedded) != 1 or not embedded.isalpha()):
+        return None
+    letter = normalized_class_text(record.get("letter") or "")
+    if embedded and letter and embedded != letter:
+        return None
+    return int(match[1]), letter or embedded
+
+
+def public_summary(data):
+    """Expose only totals for the publicly accessible presentation."""
+    pupils = data["students"]
+    sections = [set() for _ in range(12)]
+    counts = [0] * 12
+    for student in pupils:
+        parsed = student_class(student)
+        if parsed is not None:
+            grade, letter = parsed
+            sections[grade].add(letter)
+            counts[grade] += 1
+    grades = [{"grade": grade, "classCount": len(sections[grade]), "studentCount": counts[grade]}
+              for grade in range(12)]
+    return {
+        "teacherCount": len(data["teachers"]),
+        "studentCount": len(pupils),
+        "classCount": sum(grade["classCount"] for grade in grades),
+        "grades": grades,
+        "unclassifiedStudentCount": len(pupils) - sum(counts),
+    }
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -164,7 +210,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path == "/api/demo" and self.server.public_demo_data is not None:
             if not self.reject_cross_site():
-                self.send_json(200, {"version": 0, "data": self.server.public_demo_data})
+                _, data = self.read_state()
+                self.send_json(200, {"summary": public_summary(data)})
             return
         if path == "/api/session":
             if not self.reject_cross_site():

@@ -44,6 +44,7 @@ const deleteError = document.querySelector("#delete-error");
 const accessForm = document.querySelector("#access-form");
 const accessError = document.querySelector("#access-error");
 const signOut = document.querySelector("#sign-out");
+const appShell = document.querySelector("#app-shell");
 const demoAdminPage = ["/admin", "/admin/"].includes(location.pathname);
 let state;
 let version;
@@ -251,16 +252,21 @@ function countColumns(counts) {
   return [counts.total, counts.female, counts.male, counts.unknown];
 }
 
+const gradeRanges = [[0, 0], [1, 4], [5, 9], [10, 11]];
+
+function gradeRangeLabel(first, last) {
+  return first === last ? first + "-сынып" : first + "–" + last + "-сыныптар";
+}
+
 function renderStatistics(teachers, students, classCount) {
   const studentColumns = ["Сынып", "Сынып саны", "Оқушы саны", "Қыздар", "Ұлдар", "Жынысы көрсетілмеген"];
-  const stages = [[0, 0], [1, 4], [5, 9], [10, 11]].map(([first, last]) => {
+  const stages = gradeRanges.map(([first, last]) => {
     const counts = { ...personCounts(), classes: 0 };
     for (const grade of students.grades.slice(first, last + 1)) {
       counts.classes += grade.classes.size;
       for (const key of ["total", "female", "male", "unknown"]) counts[key] += grade[key];
     }
-    const label = first === last ? first + "-сынып" : first + "–" + last + "-сыныптар";
-    return [label, counts.classes, ...countColumns(counts)];
+    return [gradeRangeLabel(first, last), counts.classes, ...countColumns(counts)];
   });
   if (students.unspecified.total) {
     stages.push(["Сыныбы анықталмаған", "—", ...countColumns(students.unspecified)]);
@@ -278,6 +284,43 @@ function renderStatistics(teachers, students, classCount) {
       students.grades.map((counts, grade) => [grade + "-сынып", counts.classes.size, ...countColumns(counts)]))
   );
   return panels;
+}
+
+function renderPublicSummary(summary) {
+  const hero = node("section", "hero");
+  hero.append(node("h1", "", "Мектеп кабинеті"), node("p", "", "Мектептің жалпы көрсеткіштері."));
+  const overview = node("div", "grid");
+  for (const [page, label, value] of [
+    ["teachers", "Мұғалімдер", summary.teacherCount],
+    ["students", "Оқушылар", summary.studentCount],
+    ["school", "Сыныптар", summary.classCount]
+  ]) {
+    const item = node("div", "card metric");
+    item.append(symbol(page), node("strong", "", value), node("small", "", label));
+    overview.append(item);
+  }
+
+  const stageRows = gradeRanges.map(([first, last]) => {
+    let classes = 0;
+    let students = 0;
+    for (const grade of summary.grades.slice(first, last + 1)) {
+      classes += grade.classCount;
+      students += grade.studentCount;
+    }
+    return [gradeRangeLabel(first, last), classes, students];
+  });
+  if (summary.unclassifiedStudentCount) {
+    stageRows.push(["Сыныбы анықталмаған", "—", summary.unclassifiedStudentCount]);
+  }
+  const gradeRows = summary.grades.map(grade => [gradeRangeLabel(grade.grade, grade.grade), grade.classCount, grade.studentCount]);
+  const columns = ["Сынып", "Сынып саны", "Оқушы саны"];
+  const panels = node("div", "statistics-panels");
+  panels.append(
+    statisticsTable("student-stages", "Оқушылардың оқу сатылары", columns, stageRows,
+      ["Барлық оқушы", summary.classCount, summary.studentCount]),
+    statisticsTable("student-grades", "Оқушылардың сыныптары", columns, gradeRows)
+  );
+  content.replaceChildren(hero, node("h2", "section-title", "Жалпы көрсеткіштер"), overview, panels);
 }
 
 function renderHome() {
@@ -737,7 +780,7 @@ function showSignIn(message = "") {
   document.querySelector("#fields").replaceChildren();
   document.querySelector("#detail-title").textContent = "";
   document.querySelector("#detail-fields").replaceChildren();
-  document.querySelector("#app-shell").hidden = true;
+  appShell.hidden = true;
   content.replaceChildren();
   notice.textContent = "";
   document.title = "Кіру · Мектеп кабинеті";
@@ -754,15 +797,14 @@ function showSignIn(message = "") {
 }
 
 async function openWorkspace(accessRole) {
-  const publicView = publicDemo && !demoAdminPage;
-  const response = await fetch(publicView ? "/api/demo" : "/api/records");
+  const response = await fetch("/api/records");
   if (response.status === 401) {
     showSignIn("Қайта кіру қажет.");
     return;
   }
   if (!response.ok) throw new Error("Деректер ашылмады. Қосылымды тексеріп, қайта кіріңіз.");
   const result = await response.json();
-  role = publicView ? "viewer" : accessRole;
+  role = accessRole;
   version = result.version;
   state = result.data;
 
@@ -779,12 +821,27 @@ async function openWorkspace(accessRole) {
   document.querySelector("#storage-status").textContent = "SQLite базасына қосылды";
   const sessionRole = document.querySelector("#session-role");
   sessionRole.textContent = role === "admin" ? "Әкімші" : "Тек көру";
-  sessionRole.hidden = publicView;
+  revealWorkspace(false);
+  render();
+}
+
+function revealWorkspace(publicView) {
+  document.querySelector("#session-role").hidden = publicView;
   signOut.hidden = publicView;
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = true;
-  document.querySelector("#app-shell").hidden = false;
-  render();
+  appShell.classList.toggle("public-summary", publicView);
+  appShell.hidden = false;
+}
+
+async function openPublicSummary() {
+  const response = await fetch("/api/demo");
+  if (!response.ok) throw new Error();
+  const { summary } = await response.json();
+  document.title = "Мектеп кабинеті";
+  document.querySelector("#breadcrumb").textContent = "Шолу";
+  renderPublicSummary(summary);
+  revealWorkspace(true);
 }
 
 accessForm.addEventListener("submit", async event => {
@@ -846,10 +903,15 @@ async function initialize() {
     if (!response.ok) throw new Error();
     const result = await response.json();
     publicDemo = result.publicDemo === true;
-    if (!result.role || publicDemo && demoAdminPage && result.role !== "admin") showSignIn();
+    if (publicDemo && !demoAdminPage) await openPublicSummary();
+    else if (!result.role || publicDemo && result.role !== "admin") showSignIn();
     else await openWorkspace(result.role);
   } catch {
-    showSignIn("Серверге қосылу мүмкін болмады.");
+    if (publicDemo && !demoAdminPage) {
+      document.querySelector("#access-loading").textContent = "Көрсеткіштерді жүктеу мүмкін болмады. Бетті жаңартып көріңіз.";
+    } else {
+      showSignIn("Серверге қосылу мүмкін болмады.");
+    }
   }
 }
 

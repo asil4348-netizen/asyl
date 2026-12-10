@@ -27,6 +27,8 @@ nav a:hover, nav a[aria-current] { color: white; background: #2b4167; }
 .storage { margin-top: auto; padding: 15px 7px 0; border-top: 1px solid #344563; color: #cfdbef; font-size: 12px; display: flex; align-items: center; gap: 8px; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: #65d9b8; }
 .workspace { margin-left: 240px; }
+.public-summary .sidebar { display: none; }
+.public-summary .workspace { margin-left: 0; }
 .topbar { height: 68px; padding: 0 38px; display: flex; align-items: center; justify-content: space-between; background: white; border-bottom: 1px solid var(--border); font-size: 14px; font-weight: 650; }
 .topbar time { color: var(--muted); font-weight: 500; }
 .topbar-actions { display: flex; align-items: center; gap: 13px; }
