@@ -47,6 +47,7 @@
       <div class="topbar-actions">
         <time id="today"></time>
         <span id="session-role"></span>
+        <button id="open-viewer-invite" type="button" class="secondary" hidden>Көруші сілтемесі</button>
         <button id="sign-out" type="button" class="secondary">Шығу</button>
       </div>
     </header>
@@ -66,6 +67,25 @@
     <dl id="detail-fields"></dl>
     <p id="delete-error" class="error" role="alert" hidden></p>
     <div id="detail-actions" class="dialog-actions" hidden><button id="remove" class="danger" type="button">Жою</button><button id="edit" class="primary" type="button">Өңдеу</button></div>
+  </dialog>
+  <dialog id="viewer-invite" aria-labelledby="viewer-invite-title">
+    <div class="dialog-head">
+      <div>
+        <h2 id="viewer-invite-title">Көруші сілтемесі</h2>
+        <p>Сілтемесі бар адам мектеп профилін, есептерді және екі тізімді қарай алады. Оны тек рұқсат берілген адамдарға жіберіңіз.</p>
+      </div>
+      <button class="close" type="button" aria-label="Терезені жабу" data-close>×</button>
+    </div>
+    <p id="viewer-invite-status" role="status"></p>
+    <label id="viewer-invite-url-field" hidden>Көру сілтемесі
+      <input id="viewer-invite-url" type="text" readonly>
+    </label>
+    <p id="viewer-invite-error" class="error" role="alert" hidden></p>
+    <div class="dialog-actions">
+      <button id="revoke-viewer-invite" class="danger" type="button" hidden>Күшін жою</button>
+      <button id="create-viewer-invite" class="primary" type="button">Сілтеме жасау</button>
+      <button id="copy-viewer-invite" class="secondary" type="button" hidden>Көшіру</button>
+    </div>
   </dialog>
   <div id="notice" role="status" aria-live="polite"></div>
 </body>

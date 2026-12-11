@@ -46,6 +46,7 @@ const accessError = document.querySelector("#access-error");
 const signOut = document.querySelector("#sign-out");
 const appShell = document.querySelector("#app-shell");
 const demoAdminPage = ["/admin", "/admin/"].includes(location.pathname);
+const invitedViewerPage = ["/view", "/view/"].includes(location.pathname);
 let state;
 let version;
 let role;
@@ -327,7 +328,8 @@ function renderHome() {
   const hero = node("section", "hero");
   hero.append(
     node("h1", "", state.school.name || "Мектеп кабинеті"),
-    node("p", "", "Мектеп, мұғалім және оқушы деректерін бір жерден басқарыңыз."),
+    node("p", "", role === "admin" ? "Мектеп, мұғалім және оқушы деректерін бір жерден басқарыңыз." :
+      "Мектеп, мұғалім және оқушы деректерін осы жерден қараңыз."),
     link("school", state.school.name ? "Мектеп профилі →" : "Мектеп деректерін енгізу →")
   );
 
@@ -383,6 +385,65 @@ function renderSchool() {
   const action = role === "admin" ?
     button(state.school.name ? "Өңдеу" : "+ Деректерді енгізу", "primary", () => openEditor()) : null;
   content.append(heading("Мектеп", pages.school.description, action), profile);
+  if (publicDemo && role === "admin") content.append(backupPanel());
+}
+
+function backupPanel() {
+  const panel = node("section", "panel backup-panel");
+  const actions = node("div", "directory-actions");
+  const error = node("p", "error");
+  error.setAttribute("role", "alert");
+  error.hidden = true;
+  const download = button("Толық көшірмені жүктеу", "secondary", async () => {
+    download.disabled = true;
+    error.hidden = true;
+    try {
+      const response = await fetch("/api/records");
+      if (!response.ok) throw new Error();
+      const url = URL.createObjectURL(await response.blob());
+      const file = node("a");
+      file.href = url;
+      file.download = "mektep-backup.json";
+      file.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      error.textContent = "Сақтық көшірмені жүктеу мүмкін болмады.";
+      error.hidden = false;
+    } finally {
+      download.disabled = false;
+    }
+  });
+  const fileInput = node("input");
+  fileInput.type = "file";
+  fileInput.accept = ".json,application/json";
+  fileInput.hidden = true;
+  const restore = button("Көшірмеден қалпына келтіру", "secondary", () => fileInput.click());
+  actions.append(download, restore, fileInput);
+  panel.append(node("h2", "", "Сақтық көшірме"), actions, error);
+
+  fileInput.addEventListener("change", async () => {
+    const file = fileInput.files[0];
+    fileInput.value = "";
+    if (!file || saving) return;
+    error.hidden = true;
+    let data;
+    try {
+      if (file.size > 8_000_000) throw new Error();
+      ({ data } = JSON.parse(await file.text()));
+      if (!data?.school || !Array.isArray(data.teachers) || !Array.isArray(data.students)) throw new Error();
+    } catch {
+      error.textContent = "Сақтық көшірме оқылмады. Мектеп кабинетінің JSON файлын таңдаңыз.";
+      error.hidden = false;
+      return;
+    }
+    const count = data.teachers.length + " мұғалім, " + data.students.length + " оқушы";
+    if (!window.confirm("Ағымдағы деректерді сақтық көшірмемен (" + count + ") ауыстырасыз ба?")) return;
+    if (await save(data, error, restore)) {
+      render();
+      announce("Деректер көшірмеден қалпына келтірілді.");
+    }
+  });
+  return panel;
 }
 
 function recordGroup(record) {
@@ -877,7 +938,9 @@ function showSignIn(message = "") {
   role = null;
   state = null;
   version = undefined;
-  for (const dialog of [editor, details]) if (dialog.open) dialog.close();
+  for (const dialog of [editor, details, inviteDialog]) if (dialog.open) dialog.close();
+  currentInvite = {};
+  inviteUrl.value = "";
   form.reset();
   document.querySelector("#fields").replaceChildren();
   document.querySelector("#detail-title").textContent = "";
@@ -899,9 +962,10 @@ function showSignIn(message = "") {
 }
 
 async function openWorkspace(accessRole) {
-  const response = await fetch("/api/records");
+  const response = await fetch(invitedViewerPage ? "/api/viewer/records" : "/api/records");
   if (response.status === 401) {
-    showSignIn("Қайта кіру қажет.");
+    if (invitedViewerPage) showViewerAccessError();
+    else showSignIn("Қайта кіру қажет.");
     return;
   }
   if (!response.ok) throw new Error("Деректер ашылмады. Қосылымды тексеріп, қайта кіріңіз.");
@@ -930,6 +994,7 @@ async function openWorkspace(accessRole) {
 function revealWorkspace(publicView) {
   document.querySelector("#session-role").hidden = publicView;
   signOut.hidden = publicView;
+  document.querySelector("#open-viewer-invite").hidden = !publicDemo || !demoAdminPage || role !== "admin";
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = true;
   appShell.classList.toggle("public-summary", publicView);
@@ -945,6 +1010,110 @@ async function openPublicSummary() {
   renderPublicSummary(summary);
   revealWorkspace(true);
 }
+
+function showViewerAccessError(message = "Тізімді көру үшін әкімшіден жаңа көру сілтемесін алыңыз.") {
+  role = null;
+  state = null;
+  version = undefined;
+  appShell.hidden = true;
+  content.replaceChildren();
+  document.querySelector("#sign-in").hidden = true;
+  const status = document.querySelector("#access-loading");
+  status.textContent = message;
+  status.hidden = false;
+}
+
+async function openInvitedViewer() {
+  const params = new URLSearchParams(location.hash.slice(1));
+  if (params.has("access")) {
+    const token = params.get("access");
+    history.replaceState(null, "", location.pathname + "#home");
+    const response = await fetch("/api/viewer/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token })
+    });
+    if (!response.ok) {
+      showViewerAccessError();
+      return;
+    }
+  }
+  await openWorkspace("viewer");
+}
+
+const inviteDialog = document.querySelector("#viewer-invite");
+const inviteUrl = document.querySelector("#viewer-invite-url");
+const inviteStatus = document.querySelector("#viewer-invite-status");
+const inviteError = document.querySelector("#viewer-invite-error");
+const inviteCreate = document.querySelector("#create-viewer-invite");
+const inviteRevoke = document.querySelector("#revoke-viewer-invite");
+const inviteCopy = document.querySelector("#copy-viewer-invite");
+const inviteDateFormat = new Intl.DateTimeFormat("kk-KZ", {
+  dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Qyzylorda"
+});
+let currentInvite = {};
+
+function renderInvite(busy = false) {
+  const { active, expiresAt, url } = currentInvite;
+  const showLink = Boolean(url) && !busy;
+  inviteUrl.value = showLink ? url : "";
+  document.querySelector("#viewer-invite-url-field").hidden = !showLink;
+  inviteCopy.hidden = !showLink;
+  inviteRevoke.hidden = !active;
+  inviteRevoke.disabled = busy;
+  inviteCreate.disabled = busy;
+  inviteCreate.textContent = active ? "Жаңа сілтеме жасау" : "Сілтеме жасау";
+  inviteStatus.textContent = busy ? "Жүктелуде…" : active ?
+    "Сілтеме " + inviteDateFormat.format(new Date(expiresAt)) + " дейін жарамды." :
+    "Көру сілтемесі жасалған жоқ.";
+}
+
+async function requestInvite(method) {
+  inviteError.hidden = true;
+  renderInvite(true);
+  try {
+    const response = await fetch("/api/viewer/invite", { method });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || "Сілтеме баптауын ашу мүмкін болмады.");
+    if (result.token) {
+      const url = new URL("/view", location.origin);
+      url.hash = new URLSearchParams({ access: result.token }).toString();
+      currentInvite = { active: true, expiresAt: result.expiresAt, url: url.toString() };
+    } else {
+      const url = result.active && result.expiresAt === currentInvite.expiresAt ? currentInvite.url : "";
+      currentInvite = { ...result, url };
+    }
+  } catch (failure) {
+    currentInvite = {};
+    inviteError.textContent = failure instanceof TypeError || failure instanceof SyntaxError ?
+      "Серверге қосылу мүмкін болмады." : failure.message;
+    inviteError.hidden = false;
+  } finally {
+    renderInvite();
+  }
+}
+
+document.querySelector("#open-viewer-invite").addEventListener("click", () => {
+  inviteDialog.showModal();
+  void requestInvite("GET");
+});
+inviteCreate.addEventListener("click", () => {
+  if (!currentInvite.active || window.confirm("Жаңа сілтеме жасағанда алдыңғы сілтеменің күші жойылады. Жалғастырасыз ба?")) {
+    void requestInvite("POST");
+  }
+});
+inviteRevoke.addEventListener("click", () => {
+  if (window.confirm("Көру сілтемесінің күшін жоясыз ба?")) void requestInvite("DELETE");
+});
+inviteCopy.addEventListener("click", async () => {
+  try {
+    await navigator.clipboard.writeText(inviteUrl.value);
+    inviteStatus.textContent = "Сілтеме көшірілді.";
+  } catch {
+    inviteUrl.select();
+    inviteStatus.textContent = "Сілтемені көшіру үшін Ctrl+C басыңыз.";
+  }
+});
 
 accessForm.addEventListener("submit", async event => {
   event.preventDefault();
@@ -981,10 +1150,10 @@ signOut.addEventListener("click", async () => {
   }
   signOut.disabled = true;
   try {
-    const response = await fetch("/api/session", { method: "DELETE" });
+    const response = await fetch(invitedViewerPage ? "/api/viewer/session" : "/api/session", { method: "DELETE" });
     if (!response.ok && response.status !== 401) throw new Error();
     showSignIn();
-    if (publicDemo) {
+    if (publicDemo || invitedViewerPage) {
       location.assign("/");
     } else {
       document.querySelector("#access-password").focus();
@@ -1001,6 +1170,10 @@ document.querySelector("#return-to-demo").addEventListener("click", () => locati
 
 async function initialize() {
   try {
+    if (invitedViewerPage) {
+      await openInvitedViewer();
+      return;
+    }
     const response = await fetch("/api/session");
     if (!response.ok) throw new Error();
     const result = await response.json();
@@ -1009,7 +1182,9 @@ async function initialize() {
     else if (!result.role || publicDemo && result.role !== "admin") showSignIn();
     else await openWorkspace(result.role);
   } catch {
-    if (publicDemo && !demoAdminPage) {
+    if (invitedViewerPage) {
+      showViewerAccessError("Көру бетін ашу мүмкін болмады. Бетті жаңартып көріңіз.");
+    } else if (publicDemo && !demoAdminPage) {
       document.querySelector("#access-loading").textContent = "Көрсеткіштерді жүктеу мүмкін болмады. Бетті жаңартып көріңіз.";
     } else {
       showSignIn("Серверге қосылу мүмкін болмады.");

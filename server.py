@@ -13,6 +13,7 @@ from urllib.parse import urlsplit
 
 from access_control import AccessControl, read_credentials, setup_access
 from excel_records import COLUMNS, excel_bytes, import_records
+from viewer_access import ViewerAccess
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
@@ -116,6 +117,12 @@ def public_summary(data):
 
 
 class Handler(BaseHTTPRequestHandler):
+    def log_request(self, code="-", size="-"):
+        if self.server.viewer_access is not None and getattr(self, "path", "").startswith(("/view", "/api/viewer")):
+            self.log_message("Viewer request %s", code)
+            return
+        super().log_request(code, size)
+
     def send_bytes(self, status, content, content_type, filename=None, cookie=None):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
@@ -133,6 +140,12 @@ class Handler(BaseHTTPRequestHandler):
     def send_json(self, status, data, cookie=None):
         self.send_bytes(status, json.dumps(data, ensure_ascii=False).encode(),
                         "application/json; charset=utf-8", cookie=cookie)
+
+    def read_json(self, limit):
+        length = int(self.headers.get("Content-Length", "0"))
+        if self.headers.get_content_type() != "application/json" or not 0 < length <= limit:
+            raise ValueError
+        return json.loads(self.rfile.read(length))
 
     def read_state(self):
         with closing(sqlite3.connect(self.server.database)) as db:
@@ -178,10 +191,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.reject_cross_site():
             return
         try:
-            length = int(self.headers.get("Content-Length", "0"))
-            if self.headers.get_content_type() != "application/json" or not 0 < length <= 4096:
-                raise ValueError
-            credentials = json.loads(self.rfile.read(length))
+            credentials = self.read_json(4096)
             role = credentials["role"]
             password = credentials["password"]
         except (ValueError, KeyError, TypeError):
@@ -200,9 +210,23 @@ class Handler(BaseHTTPRequestHandler):
         cookie = self.server.access.create_session(role, self.headers.get("Cookie"))
         self.send_json(200, {"role": role}, cookie=cookie)
 
+    def start_viewer_session(self):
+        if self.reject_cross_site():
+            return
+        try:
+            token = self.read_json(1024)["token"]
+        except (ValueError, KeyError, TypeError):
+            self.send_json(400, {"error": "Шақыру сілтемесі қажет."})
+            return
+        cookie = self.server.viewer_access.exchange(token, self.headers.get("Cookie"))
+        if cookie is None:
+            self.send_json(401, {"error": "Шақыру сілтемесі жарамсыз немесе мерзімі өткен."})
+            return
+        self.send_json(200, {"role": "viewer"}, cookie=cookie)
+
     def do_GET(self):
         path = urlsplit(self.path).path
-        if self.server.public_demo_data is not None and path in ("/admin", "/admin/"):
+        if self.server.public_demo_data is not None and path in ("/admin", "/admin/", "/view", "/view/"):
             path = "/"
         if path in ASSETS:
             name, mime = ASSETS[path]
@@ -212,6 +236,20 @@ class Handler(BaseHTTPRequestHandler):
             if not self.reject_cross_site():
                 _, data = self.read_state()
                 self.send_json(200, {"summary": public_summary(data)})
+            return
+        viewer_access = self.server.viewer_access
+        if viewer_access is not None and path == "/api/viewer/invite":
+            if self.require_role(admin=True):
+                self.send_json(200, viewer_access.status())
+            return
+        if viewer_access is not None and path == "/api/viewer/records":
+            if self.reject_cross_site():
+                return
+            if not viewer_access.has_session(self.headers.get("Cookie")):
+                self.send_json(401, {"error": "Деректерді ашу үшін жарамды шақыру сілтемесі қажет."})
+                return
+            version, data = self.read_state()
+            self.send_json(200, {"version": version, "data": data})
             return
         if path == "/api/session":
             if not self.reject_cross_site():
@@ -249,6 +287,14 @@ class Handler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path
         if path == "/api/session":
             self.login()
+            return
+        viewer_access = self.server.viewer_access
+        if viewer_access is not None and path == "/api/viewer/invite":
+            if self.require_role(admin=True):
+                self.send_json(200, viewer_access.create_invite())
+            return
+        if viewer_access is not None and path == "/api/viewer/session":
+            self.start_viewer_session()
             return
         route = path.split("/")
         if len(route) != 5 or route[1:3] != ["api", "excel"] or route[3] not in COLUMNS or route[4] != "import":
@@ -307,7 +353,19 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"version": version + 1})
 
     def do_DELETE(self):
-        if urlsplit(self.path).path != "/api/session":
+        path = urlsplit(self.path).path
+        viewer_access = self.server.viewer_access
+        if viewer_access is not None and path == "/api/viewer/invite":
+            if self.require_role(admin=True):
+                viewer_access.revoke()
+                self.send_json(200, {"active": False})
+            return
+        if viewer_access is not None and path == "/api/viewer/session":
+            if not self.reject_cross_site():
+                cookie = viewer_access.end_session(self.headers.get("Cookie"))
+                self.send_json(200, {"role": None}, cookie=cookie)
+            return
+        if path != "/api/session":
             self.send_error(404)
             return
         if self.reject_cross_site():
@@ -382,6 +440,7 @@ def main():
         server.https_origin = args.https_origin
         server.access = AccessControl(credentials, secure_cookie=bool(args.https_origin))
         server.public_demo_data = public_demo_data
+        server.viewer_access = ViewerAccess() if args.public_demo else None
         print(f"Мектеп кабинеті: http://{args.host}:{server.server_port}", flush=True)
         server.serve_forever()
 
