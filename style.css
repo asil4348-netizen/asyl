@@ -144,6 +144,19 @@ dialog::backdrop { background: #101b33a0; }
 #fields fieldset .row { justify-content: space-between; }
 button:disabled { cursor: default; opacity: .6; }
 .error { color: #a42638; margin-top: 12px; }
+.kmg-page { max-width: 1040px; }
+.kmg-stack, .kmg-fields, .kmg-checks { display: grid; gap: 12px; }
+#content > .kmg-stack + .kmg-stack, .kmg-page > section + section { margin-top: 16px; }
+.kmg-fields { margin-top: 14px; }
+.kmg-inline { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+.kmg-plan { min-width: 0; }
+.kmg-plan h3 { line-height: 1.4; }
+.kmg-summary { cursor: pointer; }
+.kmg-summary > div { display: inline-block; margin-inline: 4px 10px; vertical-align: middle; }
+.kmg-checks ul { margin: 6px 0 0; padding-left: 20px; }
+.kmg-meta, .kmg-note { color: var(--muted); font-size: 13px; }
+.kmg-badge { display: inline-block; max-width: 100%; padding: 4px 9px; border-radius: 6px; background: #eaf0ff; color: #234c9c; font-size: 13px; font-weight: 650; overflow-wrap: anywhere; }
+.kmg-fields textarea, .kmg-plan textarea { width: 100%; min-height: 80px; padding: 9px 11px; border: 1px solid #cdd7e6; border-radius: 8px; font: inherit; resize: vertical; }
 #notice:not(:empty) { position: fixed; bottom: 20px; right: 20px; z-index: 2; background: #21395e; color: white; border-radius: 10px; padding: 13px 17px; }
 @media (max-width: 980px) {
   .sidebar { width: 200px; }
@@ -156,6 +169,7 @@ button:disabled { cursor: default; opacity: .6; }
   .sidebar .brand, .storage { display: none; }
   .workspace { margin-left: 0; }
   nav { margin: 0; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+  .admin-workspace nav { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   nav a { flex-direction: column; justify-content: center; gap: 1px; padding: 4px; min-height: 52px; font-size: 11px; }
   .topbar { height: 52px; }
   .topbar-actions { gap: 8px; }

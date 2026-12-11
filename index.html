@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#152541">
   <title>Мектеп кабинеті</title>
   <link rel="stylesheet" href="/style.css">
+  <script src="/kmg.js" defer></script>
   <script src="/app.js" defer></script>
 </head>
 <body>
@@ -30,6 +31,7 @@
       </form>
     </section>
   </main>
+  <main id="kmg-teacher" class="kmg-page" hidden></main>
   <div id="app-shell" hidden>
   <aside class="sidebar">
     <a class="brand" href="#home"><span class="brand-icon" aria-hidden="true">▤</span><span>Мектеп кабинеті<small>Мектепті басқару</small></span></a>
@@ -38,6 +40,7 @@
       <a href="#school" data-page="school"><span aria-hidden="true">▦</span>Мектеп</a>
       <a href="#teachers" data-page="teachers"><span aria-hidden="true">♙</span>Мұғалімдер</a>
       <a href="#students" data-page="students"><span aria-hidden="true">◇</span>Оқушылар</a>
+      <a href="#kmg" data-page="kmg" hidden><span aria-hidden="true">▤</span>ҚМЖ</a>
     </nav>
     <div class="storage"><span class="dot" aria-hidden="true"></span><span id="storage-status">Базаға қосылуда…</span></div>
   </aside>

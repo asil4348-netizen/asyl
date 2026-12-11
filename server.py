@@ -13,11 +13,13 @@ from urllib.parse import urlsplit
 
 from access_control import AccessControl, read_credentials, setup_access
 from excel_records import COLUMNS, excel_bytes, import_records
+from kmg_service import KmgService
 from viewer_access import ViewerAccess
 
 ROOT = Path(__file__).resolve().parent
 ASSETS = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
-          "/app.js": ("app.js", "text/javascript"), "/style.css": ("style.css", "text/css")}
+          "/app.js": ("app.js", "text/javascript"), "/kmg.js": ("kmg.js", "text/javascript"),
+          "/style.css": ("style.css", "text/css")}
 EMPTY = {"school": {}, "teachers": [], "students": []}
 FIELDS = {
     "school": {"name", "address", "director", "phone", "email"},
@@ -226,6 +228,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = urlsplit(self.path).path
+        if self.handle_kmg("GET", path):
+            return
+        if path in ("/teacher", "/teacher/"):
+            path = "/"
         if self.server.public_demo_data is not None and path in ("/admin", "/admin/", "/view", "/view/"):
             path = "/"
         if path in ASSETS:
@@ -285,6 +291,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if self.handle_kmg("POST", path):
+            return
         if path == "/api/session":
             self.login()
             return
@@ -354,6 +362,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urlsplit(self.path).path
+        if self.handle_kmg("DELETE", path):
+            return
         viewer_access = self.server.viewer_access
         if viewer_access is not None and path == "/api/viewer/invite":
             if self.require_role(admin=True):
@@ -372,6 +382,13 @@ class Handler(BaseHTTPRequestHandler):
             return
         cookie = self.server.access.end_session(self.headers.get("Cookie"))
         self.send_json(200, {"role": None}, cookie=cookie)
+
+    def handle_kmg(self, method, path):
+        if not path.startswith("/api/kmg/"):
+            return False
+        if not self.reject_cross_site():
+            self.server.kmg.handle(self, method, path)
+        return True
 
 
 def https_origin(value):
@@ -441,6 +458,7 @@ def main():
         server.access = AccessControl(credentials, secure_cookie=bool(args.https_origin))
         server.public_demo_data = public_demo_data
         server.viewer_access = ViewerAccess() if args.public_demo else None
+        server.kmg = KmgService(args.database, secure_cookie=bool(args.https_origin))
         print(f"Мектеп кабинеті: http://{args.host}:{server.server_port}", flush=True)
         server.serve_forever()
 

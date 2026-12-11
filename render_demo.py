@@ -18,8 +18,14 @@ def main():
         raise SystemExit("RENDER_EXTERNAL_URL must contain the Render HTTPS service URL.") from None
 
     os.umask(0o077)
-    directory = Path(gettempdir()) / "mektep-render-demo"
-    directory.mkdir(mode=0o700, exist_ok=True)
+    data_dir = os.environ.get("SCHOOL_DATA_DIR")
+    if data_dir:
+        directory = Path(data_dir)
+        if not directory.is_absolute() or not directory.is_dir():
+            raise SystemExit("SCHOOL_DATA_DIR must point to an existing absolute directory.")
+    else:
+        directory = Path(gettempdir()) / "mektep-render-demo"
+        directory.mkdir(mode=0o700, exist_ok=True)
     database = directory / "school.sqlite3"
     os.environ.pop("SCHOOL_DEMO_VIEWER_PASSWORD", None)
     passwords = {

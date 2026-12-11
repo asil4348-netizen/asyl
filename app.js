@@ -10,6 +10,7 @@ const genders = {
 };
 const pages = {
   home: { title: "Шолу", icon: "⌂" },
+  kmg: { title: "ҚМЖ" },
   school: { title: "Мектеп", icon: "▦", color: "", description: "Мектептің атауы мен байланыс деректері.", fields: [
     ["name", "Мектеп атауы", "text", true],
     ["address", "Мекенжайы", "text"],
@@ -47,6 +48,7 @@ const signOut = document.querySelector("#sign-out");
 const appShell = document.querySelector("#app-shell");
 const demoAdminPage = ["/admin", "/admin/"].includes(location.pathname);
 const invitedViewerPage = ["/view", "/view/"].includes(location.pathname);
+const teacherPage = ["/teacher", "/teacher/"].includes(location.pathname);
 let state;
 let version;
 let role;
@@ -695,7 +697,7 @@ function renderDirectory(page) {
 function render() {
   if (!state) return;
   const hash = location.hash.slice(1);
-  currentPage = Object.hasOwn(pages, hash) ? hash : "home";
+  currentPage = Object.hasOwn(pages, hash) && (hash !== "kmg" || role === "admin") ? hash : "home";
   document.title = pages[currentPage].title + " · Мектеп кабинеті";
   document.querySelector("#breadcrumb").textContent = pages[currentPage].title;
   for (const item of document.querySelectorAll("[data-page]")) {
@@ -705,6 +707,7 @@ function render() {
   content.replaceChildren();
   if (currentPage === "home") renderHome();
   else if (currentPage === "school") renderSchool();
+  else if (currentPage === "kmg") kmg.renderAdmin(content, state.teachers);
   else renderDirectory(currentPage);
 }
 
@@ -998,6 +1001,8 @@ function revealWorkspace(publicView) {
   document.querySelector("#access-loading").hidden = true;
   document.querySelector("#sign-in").hidden = true;
   appShell.classList.toggle("public-summary", publicView);
+  appShell.classList.toggle("admin-workspace", role === "admin" && !publicView);
+  document.querySelector('[data-page="kmg"]').hidden = role !== "admin" || publicView;
   appShell.hidden = false;
 }
 
@@ -1169,6 +1174,10 @@ signOut.addEventListener("click", async () => {
 document.querySelector("#return-to-demo").addEventListener("click", () => location.assign("/"));
 
 async function initialize() {
+  if (teacherPage) {
+    await kmg.openTeacher();
+    return;
+  }
   try {
     if (invitedViewerPage) {
       await openInvitedViewer();
