@@ -1,3 +1,6 @@
+import csv
+import io
+from teacher_auth import TeacherAuth
 """Serve the school cabinet locally and persist its records in SQLite."""
 
 import argparse
@@ -17,16 +20,18 @@ from kmg_service import KmgService
 from viewer_access import ViewerAccess
 
 ROOT = Path(__file__).resolve().parent
-ASSETS = {"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
+ASSETS = {
+    "/schedule_v3.js": ("schedule_v3.js", "application/javascript"),
+    "/schedule_data.json": ("schedule_data.json", "application/json"),"/": ("index.html", "text/html"), "/index.html": ("index.html", "text/html"),
           "/app.js": ("app.js", "text/javascript"), "/kmg.js": ("kmg.js", "text/javascript"),
           "/style.css": ("style.css", "text/css")}
 EMPTY = {"school": {}, "teachers": [], "students": []}
 FIELDS = {
     "school": {"name", "address", "director", "phone", "email"},
-    "teachers": {"id", "name", "group", "category", "classes", "assignments", "phone", "email", "gender"},
-    "students": {"id", "name", "group", "letter", "gender"},
+    "teachers": {"id", "name", "group", "category", "classes", "assignments", "phone", "email", "gender", "iin"},
+    "students": {"id", "name", "group", "letter", "gender", "shift"},
 }
-ASSIGNMENT = re.compile(r"(?:[0-9]|1[01])[АӘБВГҒДЕЁЖЗИІЙКҚЛМНҢОӨПРСТУҰҮФХҺЦЧШЩЪЫЬЭЮЯ]:[12]")
+ASSIGNMENT = re.compile(r"(?:[0-9]|1[01])[АӘБВГҒДЕЁЖЗИІЙКҚЛМНҢОӨПРСТУҰҮФХҺЦЧШЩЪЫЬЭЮЯ]:(?:[12]|Толық сынып|ТОЛЫҚ СЫНЫП)")
 EXCEL_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 # Match browser whitespace in studentClass(), including a possible Excel BOM.
 CLASS_WHITESPACE = re.compile(r"[\u0009-\u000d\u0020\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff]+")
@@ -96,6 +101,81 @@ def student_class(record):
     return int(match[1]), letter or embedded
 
 
+
+def student_shift(record):
+    raw = str((record or {}).get("shift") or "").strip()
+    if raw in ("1", "2"):
+        return int(raw)
+    grp = str((record or {}).get("group") or "").strip().upper()
+    letter = str((record or {}).get("letter") or "").strip().upper()
+    parsed = student_class(record)
+    grade = parsed[0] if parsed else None
+    if grade == 0:
+        if "Б" in grp or letter == "Б":
+            return 2
+        if "А" in grp or "Ә" in grp or letter in ("А", "Ә"):
+            return 1
+        return 1
+    if grade in (2, 3, 5, 6, 7):
+        return 2
+    if grade in (1, 4, 8, 9, 10, 11):
+        return 1
+    return 0
+
+
+
+def _shift_stage_rows(students, shift_num):
+    import re
+    stages = [
+        ("МАД (0-сынып)", set(), 0),
+        ("1–4-сыныптар", set(), 0),
+        ("5–9-сыныптар", set(), 0),
+        ("10–11-сыныптар", set(), 0),
+    ]
+    for s in students:
+        if student_shift(s) != shift_num:
+            continue
+        grp = str(s.get("group") or "").strip().lower()
+        ltr = str(s.get("letter") or "").strip().lower()
+        m = re.search(r"(\d+)", grp)
+        g = int(m.group(1)) if m else (-1 if ("мад" in grp or "мд" in grp) else None)
+        if g == 0 or g == -1:
+            idx = 0
+        elif g is not None and 1 <= g <= 4:
+            idx = 1
+        elif g is not None and 5 <= g <= 9:
+            idx = 2
+        elif g is not None and 10 <= g <= 11:
+            idx = 3
+        else:
+            continue
+        label = (f"{g}{ltr}" if (g is not None and g >= 0 and ltr) else (grp + ltr)).strip()
+        if label:
+            stages[idx][1].add(label)
+        stages[idx] = (stages[idx][0], stages[idx][1], stages[idx][2] + 1)
+    return [
+        {"stage": name, "classCount": len(classes), "studentCount": count}
+        for name, classes, count in stages
+    ]
+def shift_class_labels(pupils, target_shift):
+    import re
+    labels = set()
+    for s in pupils:
+        if student_shift(s) != target_shift:
+            continue
+        parsed = student_class(s)
+        if parsed:
+            grade, letter = parsed
+            letter = str(letter or "").strip()
+            lbl = f"{grade}{letter}" if letter else str(grade)
+            labels.add(lbl.strip())
+    def _key(lbl):
+        m = re.match(r"^(\d+)\s*([А-ЯӘІҢҒҮҰҚӨҺA-Z]?)$", lbl.upper())
+        if not m:
+            return (999, lbl)
+        return (int(m.group(1)), m.group(2))
+    return sorted(labels, key=_key)
+
 def public_summary(data):
     """Expose only totals for the publicly accessible presentation."""
     pupils = data["students"]
@@ -115,6 +195,12 @@ def public_summary(data):
         "classCount": sum(grade["classCount"] for grade in grades),
         "grades": grades,
         "unclassifiedStudentCount": len(pupils) - sum(counts),
+        "shift1Count": sum(1 for s in pupils if student_shift(s) == 1),
+        "shift2Count": sum(1 for s in pupils if student_shift(s) == 2),
+        "shift1Classes": shift_class_labels(pupils, 1),
+        "shift2Classes": shift_class_labels(pupils, 2),
+        "shift1Stages": _shift_stage_rows(pupils, 1),
+        "shift2Stages": _shift_stage_rows(pupils, 2),
     }
 
 
@@ -129,7 +215,17 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Type", content_type)
         if filename:
-            self.send_header("Content-Disposition", f'attachment; filename="{filename}"')
+            _raw_name = str(filename or "download")
+            _ascii_name = _raw_name.encode("ascii", "ignore").decode("ascii").strip() or "file"
+            _ascii_name = _ascii_name.replace("\"", "_")
+            from urllib.parse import quote
+            _utf8_name = quote(_raw_name, safe="")
+            _raw_name = str(filename or "download")
+            _ascii_name = _raw_name.encode("ascii", "ignore").decode("ascii").strip() or "file"
+            _ascii_name = _ascii_name.replace("\"", "_")
+            from urllib.parse import quote
+            _utf8_name = quote(_raw_name, safe="")
+            self.send_header("Content-Disposition", f"attachment; filename=\"{_ascii_name}\"; filename*=UTF-8''{_utf8_name}")
         if cookie is not None:
             self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Length", str(len(content)))
@@ -164,9 +260,18 @@ class Handler(BaseHTTPRequestHandler):
 
     def reject_cross_site(self):
         origin = self.headers.get("Origin")
-        expected = self.server.https_origin or "http://" + self.headers.get("Host", "")
-        if (self.headers.get("Sec-Fetch-Site") in ("cross-site", "same-site")
-                or origin is not None and origin != expected):
+        host = self.headers.get("Host", "").strip()
+        forwarded_proto = (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower()
+        allowed_origins = set()
+        if self.server.https_origin:
+            allowed_origins.add(self.server.https_origin.rstrip("/"))
+        if host:
+            allowed_origins.add(f"http://{host}")
+            allowed_origins.add(f"https://{host}")
+            if forwarded_proto in ("http", "https"):
+                allowed_origins.add(f"{forwarded_proto}://{host}")
+        fetch_site = (self.headers.get("Sec-Fetch-Site") or "").lower()
+        if fetch_site == "cross-site" or (origin is not None and origin.rstrip("/") not in allowed_origins):
             self.send_json(403, {"error": "Қосымшаны өз мекенжайынан ашыңыз."})
             return True
         return False
@@ -227,7 +332,55 @@ class Handler(BaseHTTPRequestHandler):
         self.send_json(200, {"role": "viewer"}, cookie=cookie)
 
     def do_GET(self):
+        from urllib.parse import urlparse
+        parsed = urlparse(self.path)
+        if parsed.path == "/api/kmg/ktp-template":
+            from urllib.parse import parse_qs
+            qs = parse_qs(parsed.query)
+            grade_raw = (qs.get("grade", ["8"])[0] or "8").strip()
+            parallel = (qs.get("parallel", ["А"])[0] or "А").strip()
+            subject_q = (qs.get("subject", ["Пән"])[0] or "Пән").strip()
+            try:
+                topic_count = max(1, min(140, int(qs.get("topics", ["34"])[0])))
+            except ValueError:
+                topic_count = 34
+            class_label = f"{grade_raw}{parallel}"
+            safe_cls = "".join(ch for ch in class_label if ch.isalnum() or ch in ("-", "_")) or "KTP"
+            buf = io.StringIO()
+            writer = csv.writer(buf, delimiter=";")
+            writer.writerow(["№", "Сынып", "Пән", "Бөлім", "Сабақ тақырыбы", "Оқу мақсаттары", "Сағат саны", "Мерзімі"])
+            for i in range(1, topic_count + 1):
+                writer.writerow([i, class_label, subject_q, f"{grade_raw}-сынып бөлімі", f"{class_label} · {i}-сабақ тақырыбы", "", "1", ""])
+            raw = buf.getvalue().encode("utf-8-sig")
+            _tr = {
+                "А": "A", "а": "a", "Ә": "Ae", "ә": "ae", "Б": "B", "б": "b",
+                "В": "V", "в": "v", "Г": "G", "г": "g", "Ғ": "Gh", "ғ": "gh",
+                "Д": "D", "д": "d", "Е": "E", "е": "e", "Ё": "Yo", "ё": "yo",
+                "Ж": "Zh", "ж": "zh", "З": "Z", "з": "z", "И": "I", "и": "i",
+                "Й": "Y", "й": "y", "К": "K", "к": "k", "Қ": "Q", "қ": "q",
+                "Л": "L", "л": "l", "М": "M", "м": "m", "Н": "N", "н": "n",
+                "Ң": "Ng", "ң": "ng", "О": "O", "о": "o", "Ө": "Oe", "ө": "oe",
+                "П": "P", "п": "p", "Р": "R", "р": "r", "С": "S", "с": "s",
+                "Т": "T", "т": "t", "У": "U", "у": "u", "Ұ": "U", "ұ": "u",
+                "Ү": "Ue", "ү": "ue", "Ф": "F", "ф": "f", "Х": "Kh", "х": "kh",
+                "Һ": "H", "һ": "h", "Ц": "Ts", "ц": "ts", "Ч": "Ch", "ч": "ch",
+                "Ш": "Sh", "ш": "sh", "Щ": "Shch", "щ": "shch", "Ъ": "", "ъ": "",
+                "Ы": "Y", "ы": "y", "І": "I", "і": "i", "Ь": "", "ь": "",
+                "Э": "E", "э": "e", "Ю": "Yu", "ю": "yu", "Я": "Ya", "я": "ya",
+            }
+            _ascii_cls = "".join(_tr.get(ch, ch) for ch in safe_cls)
+            _ascii_cls = "".join(ch if ch.isascii() and (ch.isalnum() or ch in ("-", "_")) else "_" for ch in _ascii_cls) or "KTP"
+            fname = f"KTZh_{_ascii_cls}_{topic_count}_takyryp.csv"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/csv; charset=utf-8")
+            self.send_header("Content-Disposition", f'attachment; filename="{fname}"')
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+            return
         path = urlsplit(self.path).path
+        if self.handle_teacher_auth("GET", path):
+            return
         if self.handle_kmg("GET", path):
             return
         if path in ("/teacher", "/teacher/"):
@@ -256,6 +409,11 @@ class Handler(BaseHTTPRequestHandler):
                 return
             version, data = self.read_state()
             self.send_json(200, {"version": version, "data": data})
+            return
+        if path == "/api/schedule":
+            p = ROOT / "schedule_data.json"
+            raw = p.read_bytes() if p.exists() else json.dumps({"title": "Sabak kestesi 2026-27", "entries": []}, ensure_ascii=False).encode("utf-8")
+            self.send_bytes(200, raw, "application/json; charset=utf-8")
             return
         if path == "/api/session":
             if not self.reject_cross_site():
@@ -291,6 +449,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = urlsplit(self.path).path
+        if self.handle_teacher_auth("POST", path):
+            return
         if self.handle_kmg("POST", path):
             return
         if path == "/api/session":
@@ -362,6 +522,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_DELETE(self):
         path = urlsplit(self.path).path
+        if self.handle_teacher_auth("DELETE", path):
+            return
         if self.handle_kmg("DELETE", path):
             return
         viewer_access = self.server.viewer_access
@@ -382,6 +544,53 @@ class Handler(BaseHTTPRequestHandler):
             return
         cookie = self.server.access.end_session(self.headers.get("Cookie"))
         self.send_json(200, {"role": None}, cookie=cookie)
+
+    def handle_teacher_auth(self, method, path):
+        if path == "/api/public/summary" and method == "GET":
+            if not self.reject_cross_site():
+                _, data = self.read_state()
+                self.send_json(200, {"summary": public_summary(data)})
+            return True
+        if path == "/api/admin/teachers":
+            if not self.require_role(admin=True): return True
+            auth = TeacherAuth(self.server.database)
+            if method == "GET": self.send_json(200, {"teachers": auth.list_teachers()}); return True
+            if method == "POST":
+                try:
+                    body = self.read_json(4096)
+                    auth.add_teacher(body.get("fullName", ""), body.get("iin", ""))
+                except ValueError as e: self.send_json(400, {"error": str(e) or "Деректер қате."}); return True
+                self.send_json(201, {"teachers": auth.list_teachers()}); return True
+        if path.startswith("/api/admin/teachers/") and method == "DELETE":
+            if not self.require_role(admin=True): return True
+            try:
+                auth = TeacherAuth(self.server.database)
+                auth.delete_teacher(int(path.rsplit("/", 1)[-1]))
+            except ValueError as e: self.send_json(400, {"error": str(e) or "Қате ID."}); return True
+            self.send_json(200, {"teachers": auth.list_teachers()}); return True
+        if path == "/api/teacher/register" and method == "POST":
+            if self.reject_cross_site(): return True
+            try:
+                body = self.read_json(4096)
+                _raw_st = self.read_state(); _st = _raw_st[1] if isinstance(_raw_st, (tuple, list)) and len(_raw_st) > 1 else (_raw_st if isinstance(_raw_st, dict) else {}); teacher = self.server.kmg.register_unified_teacher(body.get("iin", ""), body.get("username", ""), body.get("password", ""), _st.get("teachers", []))
+            except ValueError as e: self.send_json(400, {"error": str(e) or "Тіркелу деректері қате."}); return True
+            self.send_json(201, {"role": "viewer", "teacher": teacher}, cookie=self._bind_teacher_session(teacher)); return True
+        if path == "/api/teacher/login" and method == "POST":
+            if self.reject_cross_site(): return True
+            try:
+                body = self.read_json(4096)
+                _raw_st = self.read_state(); _st = _raw_st[1] if isinstance(_raw_st, (tuple, list)) and len(_raw_st) > 1 else (_raw_st if isinstance(_raw_st, dict) else {}); teacher = self.server.kmg.authenticate_unified_teacher(body.get("username", ""), body.get("password", ""), _st.get("teachers", []))
+            except ValueError: self.send_json(400, {"error": "Логин мен құпиясөзді енгізіңіз."}); return True
+            if not teacher: self.send_json(401, {"error": "Логин немесе құпиясөз қате."}); return True
+            self.send_json(200, {"role": "viewer", "teacher": teacher}, cookie=self._bind_teacher_session(teacher)); return True
+        return False
+
+    def _bind_teacher_session(self, teacher):
+        cookie = self.server.access.create_session("viewer", self.headers.get("Cookie"))
+        token = cookie.split(";", 1)[0].split("=", 1)[-1]
+        if teacher and isinstance(teacher, dict):
+            self.server.kmg.bind_main_session_v2(token, teacher.get("teacher_id") or teacher.get("id") or "")
+        return cookie
 
     def handle_kmg(self, method, path):
         if not path.startswith("/api/kmg/"):
