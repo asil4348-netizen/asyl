@@ -374,3 +374,50 @@
   `;
   document.head.appendChild(st);
 })();
+
+/* SCH_GUEST_FORCE_V1 */
+(function () {
+  function openGuestSchedule() {
+    try {
+      if (location.hash !== "#schedule") location.hash = "#schedule";
+    } catch (_) {}
+    let host = document.querySelector("#sch-host, #schedule-host, [data-schedule-host]");
+    if (!host) {
+      const main = document.querySelector("main, #app, .content") || document.body;
+      host = document.createElement("section");
+      host.id = "sch-host";
+      host.style.cssText = "margin:16px auto;max-width:1280px;padding:16px;background:#fff;border-radius:12px;box-shadow:0 4px 16px rgba(15,23,42,.08);";
+      main.appendChild(host);
+    }
+    host.style.display = "block";
+    if (typeof render === "function") {
+      Promise.resolve(render()).catch(err => console.error("guest schedule render:", err));
+    }
+  }
+
+  function mountButton() {
+    if (document.getElementById("sch-guest-btn")) return;
+    const btn = document.createElement("button");
+    btn.id = "sch-guest-btn";
+    btn.type = "button";
+    btn.textContent = "Сабақ кестесі";
+    btn.style.cssText = "position:fixed;right:18px;bottom:18px;z-index:99999;padding:10px 16px;border-radius:10px;border:0;background:#1d4ed8;color:#fff;font-weight:700;cursor:pointer;box-shadow:0 8px 20px rgba(29,78,216,.3);";
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      openGuestSchedule();
+    });
+    (document.body || document.documentElement).appendChild(btn);
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", mountButton, { once: true });
+  } else {
+    mountButton();
+  }
+  window.addEventListener("hashchange", () => {
+    if (location.hash === "#schedule") openGuestSchedule();
+  });
+  if (location.hash === "#schedule") {
+    setTimeout(openGuestSchedule, 200);
+  }
+})();
