@@ -421,3 +421,71 @@
     setTimeout(openGuestSchedule, 200);
   }
 })();
+
+/* SCH_GUEST_OPEN_V2 */
+(function () {
+  async function loadJson() {
+    for (const u of ["/schedule_data.json", "https://kaliev.kz/schedule_data.json"]) {
+      try {
+        const r = await fetch(u, { cache: "no-store" });
+        if (r.ok) return await r.json();
+      } catch (_) {}
+    }
+    return null;
+  }
+
+  function renderFallbackMatrix(host, data) {
+    const rows = Array.isArray(data) ? data : (data?.rows || data?.items || data?.schedule || []);
+    const classes = [...new Set(rows.map(x => x.class || x.cls || x.grade).filter(Boolean))];
+    const days = [...new Set(rows.map(x => x.day || x.slot || x.time).filter(Boolean))];
+    const headCols = classes.map(c => `<th class="sch-cls-th" colspan="2">${c}</th>`).join("");
+    const subCols = classes.map(() => `<th class="sch-cab-th">каб</th>`).join("");
+    const body = days.length ? days.map((d, idx) => {
+      const shiftCell = idx === 0 ? `<td class="sch-shift-merge" rowspan="${days.length}"><div class="sch-shift-vert">1-ауысым</div></td>` : "";
+      const cells = classes.map(c => {
+        const hit = rows.find(x => (x.day || x.slot || x.time) === d && (x.class || x.cls || x.grade) === c);
+        const subj = hit?.subject || hit?.subj || "—";
+        const cab = hit?.room || hit?.cab || "";
+        return `<td class="sch-subj-td">${subj}</td><td class="sch-cab-td">${cab}</td>`;
+      }).join("");
+      return `<tr>${shiftCell}<td class="sch-lesson-td">${d}</td>${cells}</tr>`;
+    }).join("") : `<tr><td colspan="3">schedule_data.json ішіндегі кесте жазбалары табылмады</td></tr>`;
+
+    host.innerHTML = `
+      <div class="sch-sheet-wrap">
+        <table class="sch-sheet">
+          <thead>
+            <tr><th class="sch-corner-th"></th><th class="sch-day-th">Күн / Уақыт</th>${headCols}</tr>
+            <tr><th></th><th></th>${subCols}</tr>
+          </thead>
+          <tbody>${body}</tbody>
+        </table>
+      </div>`;
+  }
+
+  window.openGuestSchedule = async function () {
+    let host = document.querySelector("#sch-host, #schedule-host, [data-schedule-host]");
+    if (!host) {
+      const main = document.querySelector("main, #app, .content") || document.body;
+      host = document.createElement("section");
+      host.id = "sch-host";
+      host.style.cssText = "margin:16px auto;max-width:1280px;padding:16px;background:#fff;border-radius:12px;box-shadow:0 4px 16px rgba(15,23,42,.08);";
+      main.appendChild(host);
+    }
+    host.style.display = "block";
+    if (typeof window.render === "function") {
+      try { await window.render(); if (host.innerHTML.trim()) return; } catch (_) {}
+    }
+    const data = await loadJson();
+    renderFallbackMatrix(host, data);
+    host.scrollIntoView({ behavior: "smooth" });
+  };
+
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("#sch-guest-btn, [href='#schedule']");
+    if (!btn) return;
+    e.preventDefault();
+    location.hash = "#schedule";
+    window.openGuestSchedule();
+  });
+})();
